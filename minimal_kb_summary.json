@@ -1,0 +1,11 @@
+{
+  "original_size_kb": 588.88,
+  "minimal_size_kb": 46.51,
+  "reduction_percent": 92.1,
+  "components": {
+    "working_schemas": 2,
+    "error_patterns": 5,
+    "schema_templates": 1,
+    "edi_segments": 3
+  }
+}

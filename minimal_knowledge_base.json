@@ -1,0 +1,1171 @@
+{
+  "core_concepts": {
+    "omniparser_schema_structure": {
+      "parser_settings": {
+        "version": "omni.2.1",
+        "file_format_type": "edi"
+      },
+      "file_declaration": "Defines EDI structure: delimiters, segment hierarchy, elements",
+      "transform_declarations": "Defines output JSON structure using XPath"
+    },
+    "key_requirements": [
+      "Must have exactly one segment/segment_group with 'is_target': true",
+      "All transform fields must use {'xpath': '...'} syntax",
+      "Arrays must use {'array': [{'object': {...}}]} syntax",
+      "Elements need proper index numbers (1-based)",
+      "Segment hierarchy must match actual EDI structure"
+    ]
+  },
+  "edi_essentials": {
+    "core_concepts": "  * [EDI Schema file\\_declaration](#edi-schema-file_declaration)\n  * [A Step\\-by\\-Step Real World EDI Schema Example](#a-step-by-step-real-world-edi-schema-example)\n    * [Step: read the spec and prep](#step-read-the-spec-and-prep)\n    * [Step: schema skeleton](#step-schema-skeleton)\n    * [Step: understand and build the segment hierarchy](#step-understand-and-build-the-segment-hierarchy)\n    * [Step: decide what the output JSON looks like\\`](#step-decide-what-the-output-json-looks-like)\n    * [Step: FINAL\\_OUTPUT\\.invoice\\_number](#step-final_outputinvoice_number)\n    * [Step: FINAL\\_OUTPUT\\.consolidated\\_bill\\_plan\\_number](#step-final_outputconsolidated_bill_plan_number)\n    * [Step: FINAL\\_OUTPUT\\.parties\\.address](#step-final_outputpartiesaddress)\n    * [Step: FINAL\\_OUTPUT\\.line\\_items\\.measurement\\.quantity](#step-final_outputline_itemsmeasurementquantity)\n    * [Step: FINAL\\_OUTPUT\\.line\\_items\\.consignees\\.packages\\.weight](#step-final_outputline_itemsconsigneespackagesweight)\n  * [Segment Ambiguity](#segment-ambiguity)\n\n# EDI Schema in Depth\n\n[Electronic Data Interchange (EDI)](https://en.wikipedia.org/wiki/Electronic_data_interchange) is a data\nformat commonly used by business partners to exchange data electronically. There are lots of resources\ncovering the technical background of EDI and various standards (such as\n[X12](https://en.wikipedia.org/wiki/ASC_X12), or [UN/EDIFACT](https://en.wikipedia.org/wiki/EDIFACT)),\nthis page won't get into them. It will focus on how to use omniparser (version `\"omni.2.1\"`) to write\nEDI document schemas. Here we assume readers have reasonable familiarity around terms like EDI, segment,\ndelimiter, etc.\n\n## General EDI Document Structure\n`file_declaration` proves to be the most difficult part of authoring an EDI omniparser schema.\n\nWhile there are semi-official specs for different EDI documents and templates (such as\n[X12 document list](https://en.wikipedia.org/wiki/X12_Document_List)), each business/trading partners\nusually have their own specs of particular EDI documents with different segment occurrence requirements,\nelement placements, looping constraints, etc. For example, UPS has its own EDI 240/214 spec which is\ncompletely different from, say, Canada Post's EDI 214 spec. Understanding your business EDI spec is the\nfirst, and most crucial step before writing an EDI schema.\n\nIn this section, we'll go in-depth covering how to write a (fairly complex) real world EDI schema step\nby step. The target schema is UPS EDI 210 for its shipping billing document. The download page is\n[here](https://www.ups.com/us/en/help-center/billing-payment/edi-manual.page) and the direct spec PDF\nlink is [here](https://www.ups.com/assets/resources/media/billingSEF.pdf).\n\nLike we mentioned in the [Getting Started](./gettingstarted.md#cli-command-line-interface) doc, it's\nhighly recommended writing a schema incrementally with omniparser CLI.\n\n### Step: read the spec and prep\n`transform_declarations` yet.\n\n### Step: decide what the output JSON looks like`\n\nWith the hierarchy and segment min/max figured out, now we can incrementally build the entire transform.\nBut first let's figure out what we want out from the transform.\n\nImagine, we want to extract each invoice out and transform it into a JSON object. We want the JSON\nobject has roughly the following:\n```\n{\n    // invoice related fields, such as\n    \"invoice_number\": \"0000001808WW308\",\n    ...\n    // shippers and consignee array\n    \"parties\": [\n        ...\n    ],\n    // array of line items of the invoice\n    \"line_items\": [\n        // line item fields, such as\n        \"tracking_number\": ...\n        // fees and charges array\n        \"fees_and_charges\": [\n            ...\n        ],\n        // consignees of the line item\n        \"consignees\": [\n            // general consignee info\n            ...\n            // pacakges that will be delivered to the consignee.\n            \"packages\": [\n                ...\n            ]\n        ]\n    ]\n}\n```\n\n### Step: `FINAL_OUTPUT.invoice_number`\n    \"invoice_number\": { \"xpath\": \"B3/invoiceNumber\" }\n}}\n```\nRun cli we have:\n```\n$ cli.sh transform -i 2_ups_edi_210.input.txt -s test.schema.json\n[\n\t{\n\t\t\"invoice_number\": \"0000001808WW308\"\n\t},\n\t{\n\t\t\"invoice_number\": \"0000001502WW308\"\n\t},\n\t{\n\t\t\"invoice_number\": \"0000004045WW308\"\n\t},\n\t{\n\t\t\"invoice_number\": \"0000002063WW308\"\n\t},\n\t{\n\t\t\"invoice_number\": \"0000004469WW318\"\n\t}\n]\n```\n\nFollowing a similar process, you can incrementally add more and more fields into `FINAL_OUTPUT` to\ncomplete the schema. You can see the\n[final completed schema here](../extensions/omniv21/samples/edi/2_ups_edi_210.schema.json).\n\nThe rest of the guide will only cover a few interesting/difficult ones.\n\n### Step: `FINAL_OUTPUT.consolidated_bill_plan_number`"
+  },
+  "working_schemas": {
+    "1_canadapost_edi_214.schema": {
+      "parser_settings": {
+        "version": "omni.2.1",
+        "file_format_type": "edi"
+      },
+      "file_declaration": {
+        "element_delimiter": "*",
+        "segment_delimiter": "\n",
+        "segment_declarations": [
+          {
+            "name": "ISA",
+            "child_segments": [
+              {
+                "name": "GS",
+                "_comment": "functional group",
+                "child_segments": [
+                  {
+                    "name": "scanInfo",
+                    "type": "segment_group",
+                    "min": 0,
+                    "max": -1,
+                    "is_target": true,
+                    "child_segments": [
+                      {
+                        "name": "ST"
+                      },
+                      {
+                        "name": "B10",
+                        "elements": [
+                          {
+                            "name": "shipmentIdentificationNumber",
+                            "index": 2
+                          }
+                        ]
+                      },
+                      {
+                        "name": "L11"
+                      },
+                      {
+                        "name": "L11"
+                      },
+                      {
+                        "name": "N1"
+                      },
+                      {
+                        "name": "N1"
+                      },
+                      {
+                        "name": "N3"
+                      },
+                      {
+                        "name": "N4",
+                        "elements": [
+                          {
+                            "name": "cityName",
+                            "index": 1,
+                            "_comment": "E19"
+                          },
+                          {
+                            "name": "provinceCode",
+                            "index": 2
+                          },
+                          {
+                            "name": "postalCode",
+                            "index": 3
+                          },
+                          {
+                            "name": "countryCode",
+                            "index": 4
+                          }
+                        ]
+                      },
+                      {
+                        "name": "LX"
+                      },
+                      {
+                        "name": "AT7",
+                        "elements": [
+                          {
+                            "name": "shipmentStatusCode",
+                            "index": 1
+                          },
+                          {
+                            "name": "shipmentStatusReasonCode",
+                            "index": 2
+                          },
+                          {
+                            "name": "date",
+                            "index": 5
+                          },
+                          {
+                            "name": "time",
+                            "index": 6
+                          },
+                          {
+                            "name": "timeCode",
+                            "index": 7
+                          }
+                        ]
+                      },
+                      {
+                        "name": "MS1",
+                        "elements": [
+                          {
+                            "name": "cityName",
+                            "index": 1
+                          },
+                          {
+                            "name": "provinceCode",
+                            "index": 2
+                          },
+                          {
+                            "name": "countryCode",
+                            "index": 3
+                          }
+                        ]
+                      },
+                      {
+                        "name": "L11",
+                        "min": 0
+                      },
+                      {
+                        "name": "AT8",
+                        "elements": [
+                          {
+                            "name": "weightUOM",
+                            "index": 2
+                          },
+                          {
+                            "name": "weight",
+                            "index": 3
+                          }
+                        ]
+                      },
+                      {
+                        "name": "SE"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "name": "GE"
+              }
+            ]
+          },
+          {
+            "name": "IEA"
+          }
+        ]
+      },
+      "transform_declarations": {
+        "FINAL_OUTPUT": {
+          "object": {
+            "tracking_number": {
+              "xpath": "B10/shipmentIdentificationNumber"
+            },
+            "weight": {
+              "xpath": "AT8/weight",
+              "type": "float"
+            },
+            "weight_uom": {
+              "custom_func": {
+                "name": "javascript",
+                "args": [
+                  {
+                    "const": "uom=='K'?'KG':'LBS'"
+                  },
+                  {
+                    "const": "uom"
+                  },
+                  {
+                    "xpath": "AT8/weightUOM"
+                  }
+                ]
+              }
+            },
+            "dest": {
+              "object": {
+                "city": {
+                  "xpath": "N4/cityName"
+                },
+                "state": {
+                  "xpath": "N4/provinceCode"
+                },
+                "country": {
+                  "xpath": "N4/countryCode"
+                },
+                "zip": {
+                  "xpath": "N4/postalCode"
+                }
+              }
+            },
+            "events": {
+              "array": [
+                {
+                  "object": {
+                    "date": {
+                      "template": "event_date_template"
+                    },
+                    "date_raw": {
+                      "template": "event_date_template"
+                    },
+                    "location": {
+                      "object": {
+                        "city": {
+                          "xpath": "MS1/cityName"
+                        },
+                        "state": {
+                          "xpath": "MS1/provinceCode"
+                        },
+                        "country": {
+                          "xpath": "MS1/countryCode"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "event_date_template": {
+          "custom_func": {
+            "name": "dateTimeToRFC3339",
+            "args": [
+              {
+                "custom_func": {
+                  "name": "concat",
+                  "args": [
+                    {
+                      "xpath": "AT7/date"
+                    },
+                    {
+                      "xpath": "AT7/time"
+                    }
+                  ]
+                }
+              },
+              {
+                "custom_func": {
+                  "name": "javascript",
+                  "args": [
+                    {
+                      "const": "caTZ=='PT'?'America/Vancouver':caTZ=='MT'?'America/Edmonton':caTZ=='CT'?'America/Winnipeg':caTZ=='ET'?'America/Toronto':caTZ=='AT'?'America/Halifax':caTZ=='NT'?'America/St_Johns':caTZ=='PS'?'Etc/GMT+8':caTZ=='PST'?'Etc/GMT+8':caTZ=='MS'?'Etc/GMT+7':caTZ=='MST'?'Etc/GMT+7':caTZ=='CS'?'Etc/GMT+6':caTZ=='CST'?'Etc/GMT+6':caTZ=='ES'?'Etc/GMT+5':caTZ=='EST'?'Etc/GMT+5':caTZ=='AS'?'Etc/GMT+4':caTZ=='AST'?'Etc/GMT+4':''"
+                    },
+                    {
+                      "const": "caTZ"
+                    },
+                    {
+                      "xpath": "AT7/timeCode"
+                    }
+                  ]
+                },
+                "_comment": "from tz; some of canadapost tz codes are non-IANA-standard shortcuts, we need to translate them into standard IANA tz"
+              },
+              {
+                "const": "",
+                "_comment": "to tz"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "2_ups_edi_210.schema": {
+      "parser_settings": {
+        "version": "omni.2.1",
+        "file_format_type": "edi"
+      },
+      "file_declaration": {
+        "segment_delimiter": "|",
+        "element_delimiter": "*",
+        "component_delimiter": ">",
+        "ignore_crlf": true,
+        "segment_declarations": [
+          {
+            "name": "ISA",
+            "child_segments": [
+              {
+                "name": "GS",
+                "_comment": "functional group",
+                "child_segments": [
+                  {
+                    "name": "invoiceInfo",
+                    "type": "segment_group",
+                    "min": 0,
+                    "max": -1,
+                    "is_target": true,
+                    "child_segments": [
+                      {
+                        "name": "ST"
+                      },
+                      {
+                        "name": "B3",
+                        "elements": [
+                          {
+                            "name": "invoiceNumber",
+                            "index": 2
+                          },
+                          {
+                            "name": "paymentMethod",
+                            "index": 4
+                          },
+                          {
+                            "name": "invoiceDate",
+                            "index": 6
+                          },
+                          {
+                            "name": "amountDue",
+                            "index": 7
+                          },
+                          {
+                            "name": "invoiceDueDate",
+                            "index": 12
+                          }
+                        ]
+                      },
+                      {
+                        "name": "C3",
+                        "elements": [
+                          {
+                            "name": "currency",
+                            "index": 1
+                          }
+                        ]
+                      },
+                      {
+                        "name": "ITD",
+                        "min": 0
+                      },
+                      {
+                        "name": "N9",
+                        "min": 0,
+                        "max": 300,
+                        "elements": [
+                          {
+                            "name": "refIdQualifier",
+                            "index": 1
+                          },
+                          {
+                            "name": "refId",
+                            "index": 2
+                          }
+                        ]
+                      },
+                      {
+                        "name": "partyInfo",
+                        "type": "segment_group",
+                        "min": 0,
+                        "max": 10,
+                        "child_segments": [
+                          {
+                            "name": "N1",
+                            "min": 0,
+                            "elements": [
+                              {
+                                "name": "entityIdentifierCode",
+                                "index": 1
+                              },
+                              {
+                                "name": "name",
+                                "index": 2,
+                                "default": ""
+                              },
+                              {
+                                "name": "identificationCode",
+                                "index": 4,
+                                "default": ""
+                              }
+                            ]
+                          },
+                          {
+                            "name": "N2",
+                            "min": 0
+                          },
+                          {
+                            "name": "N3",
+                            "min": 0,
+                            "max": 2,
+                            "elements": [
+                              {
+                                "name": "address1",
+                                "index": 1
+                              },
+                              {
+                                "name": "address2",
+                                "index": 2,
+                                "default": ""
+                              }
+                            ]
+                          },
+                          {
+                            "name": "N4",
+                            "min": 0,
+                            "elements": [
+                              {
+                                "name": "city",
+                                "index": 1,
+                                "default": ""
+                              },
+                              {
+                                "name": "state_province",
+                                "index": 2,
+                                "default": ""
+                              },
+                              {
+                                "name": "postal_code",
+                                "index": 3,
+                                "default": ""
+                              },
+                              {
+                                "name": "country",
+                                "index": 4,
+                                "default": ""
+                              }
+                            ]
+                          },
+                          {
+                            "name": "N9",
+                            "min": 0,
+                            "max": 5
+                          }
+                        ]
+                      },
+                      {
+                        "name": "lineItemInfo",
+                        "type": "segment_group",
+                        "min": 0,
+                        "max": -1,
+                        "child_segments": [
+                          {
+                            "name": "LX",
+                            "min": 0,
+                            "elements": [
+                              {
+                                "name": "assignedNumber",
+                                "index": 1
+                              }
+                            ]
+                          },
+                          {
+                            "name": "N9",
+                            "min": 0,
+                            "max": 5,
+                            "elements": [
+                              {
+                                "name": "refIdQualifier_N901",
+                                "index": 1
+                              },
+                              {
+                                "name": "refId_N902",
+                                "index": 2,
+                                "default": ""
+                              },
+                              {
+                                "name": "date",
+                                "index": 4,
+                                "default": "",
+                                "_comment": "YYYYMMDD"
+                              },
+                              {
+                                "name": "product_code_C04004",
+                                "index": 7,
+                                "component_index": 4,
+                                "default": ""
+                              }
+                            ]
+                          },
+                          {
+                            "name": "L5",
+                            "min": 0,
+                            "max": 30
+                          },
+                          {
+                            "name": "L0",
+                            "min": 0,
+                            "max": 10,
+                            "elements": [
+                              {
+                                "name": "ladingQuantity",
+                                "index": 8
+                              },
+                              {
+                                "name": "packagingFormCode",
+                                "index": 9
+                              }
+                            ]
+                          },
+                          {
+                            "name": "L1",
+                            "min": 0,
+                            "max": -1,
+                            "elements": [
+                              {
+                                "name": "charge",
+                                "index": 4
+                              },
+                              {
+                                "name": "chargeType",
+                                "index": 8
+                              },
+                              {
+                                "name": "chargeDesc",
+                                "index": 12,
+                                "default": ""
+                              }
+                            ]
+                          },
+                          {
+                            "name": "L4",
+                            "min": 0,
+                            "max": 10,
+                            "elements": [
+                              {
+                                "name": "length",
+                                "index": 1
+                              },
+                              {
+                                "name": "width",
+                                "index": 2
+                              },
+                              {
+                                "name": "height",
+                                "index": 3
+                              },
+                              {
+                                "name": "unit",
+                                "index": 4
+                              },
+                              {
+                                "name": "quantity",
+                                "index": 5,
+                                "default": "1"
+                              }
+                            ]
+                          },
+                          {
+                            "name": "consigneeInfo",
+                            "type": "segment_group",
+                            "min": 0,
+                            "max": -1,
+                            "child_segments": [
+                              {
+                                "name": "N1",
+                                "min": 0,
+                                "elements": [
+                                  {
+                                    "name": "entityIdentifierCode",
+                                    "index": 1
+                                  }
+                                ]
+                              },
+                              {
+                                "name": "N2",
+                                "min": 0,
+                                "elements": [
+                                  {
+                                    "name": "consigneeName",
+                                    "index": 1
+                                  }
+                                ]
+                              },
+                              {
+                                "name": "N3",
+                                "min": 0,
+                                "max": 2,
+                                "elements": [
+                                  {
+                                    "name": "address1",
+                                    "index": 1
+                                  },
+                                  {
+                                    "name": "address2",
+                                    "index": 2,
+                                    "default": ""
+                                  }
+                                ]
+                              },
+                              {
+                                "name": "N4",
+                                "min": 0,
+                                "elements": [
+                                  {
+                                    "name": "city",
+                                    "index": 1,
+                                    "default": ""
+                                  },
+                                  {
+                                    "name": "state_province",
+                                    "index": 2,
+                                    "default": ""
+                                  },
+                                  {
+                                    "name": "postal_code",
+                                    "index": 3,
+                                    "default": ""
+                                  },
+                                  {
+                                    "name": "country",
+                                    "index": 4,
+                                    "default": ""
+                                  }
+                                ]
+                              },
+                              {
+                                "name": "N9",
+                                "min": 0,
+                                "max": 7,
+                                "elements": [
+                                  {
+                                    "name": "refIdQualifier_N901",
+                                    "index": 1
+                                  },
+                                  {
+                                    "name": "refId_N902",
+                                    "index": 2,
+                                    "default": ""
+                                  }
+                                ]
+                              },
+                              {
+                                "name": "cartonInfo",
+                                "type": "segment_group",
+                                "min": 0,
+                                "max": -1,
+                                "child_segments": [
+                                  {
+                                    "name": "CD3",
+                                    "min": 0,
+                                    "elements": [
+                                      {
+                                        "name": "weightQualifier",
+                                        "index": 1,
+                                        "default": ""
+                                      },
+                                      {
+                                        "name": "weight",
+                                        "index": 2,
+                                        "default": ""
+                                      },
+                                      {
+                                        "name": "serviceStandard",
+                                        "index": 4,
+                                        "default": ""
+                                      },
+                                      {
+                                        "name": "serviceLevel",
+                                        "index": 5,
+                                        "default": ""
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "name": "N9",
+                                    "min": 0,
+                                    "max": 20,
+                                    "elements": [
+                                      {
+                                        "name": "refIdQualifier_N901",
+                                        "index": 1
+                                      },
+                                      {
+                                        "name": "refId_N902",
+                                        "index": 2,
+                                        "default": ""
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "name": "L3",
+                        "min": 0
+                      },
+                      {
+                        "name": "SE"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "name": "GE"
+              }
+            ]
+          },
+          {
+            "name": "IEA"
+          }
+        ]
+      },
+      "transform_declarations": {
+        "FINAL_OUTPUT": {
+          "object": {
+            "invoice_number": {
+              "xpath": "B3/invoiceNumber"
+            },
+            "invoice_date": {
+              "custom_func": {
+                "name": "dateTimeToRFC3339",
+                "args": [
+                  {
+                    "xpath": "B3/invoiceDate"
+                  },
+                  {
+                    "const": "",
+                    "_comment": "input timezone"
+                  },
+                  {
+                    "const": "",
+                    "_comment": "output timezone"
+                  }
+                ]
+              }
+            },
+            "invoice_due_date": {
+              "custom_func": {
+                "name": "dateTimeToRFC3339",
+                "args": [
+                  {
+                    "xpath": "B3/invoiceDueDate"
+                  },
+                  {
+                    "const": "",
+                    "_comment": "input timezone"
+                  },
+                  {
+                    "const": "",
+                    "_comment": "output timezone"
+                  }
+                ]
+              }
+            },
+            "invoice_total_amount": {
+              "xpath": "B3/amountDue",
+              "type": "float"
+            },
+            "invoice_total_amount_currency": {
+              "xpath": "C3/currency"
+            },
+            "consolidated_bill_plan_number": {
+              "xpath": "N9[refIdQualifier='18']/refId"
+            },
+            "tax_id": {
+              "xpath": "N9[refIdQualifier='GT']/refId"
+            },
+            "manifest_routing_number": {
+              "xpath": "N9[refIdQualifier='MA']/refId"
+            },
+            "payment_method": {
+              "custom_func": {
+                "name": "javascript",
+                "args": [
+                  {
+                    "const": "pm=='CC'?'Consignee Billing':pm=='DF'?'Bank Transfer':pm=='PA'?'Credit Card':pm=='PP'?'Prepaid':'Unknown'"
+                  },
+                  {
+                    "const": "pm"
+                  },
+                  {
+                    "xpath": "B3/paymentMethod"
+                  }
+                ]
+              }
+            },
+            "parties": {
+              "array": [
+                {
+                  "xpath": "partyInfo",
+                  "object": {
+                    "entity_identifier_code": {
+                      "xpath": "N1/entityIdentifierCode"
+                    },
+                    "entity_identifier": {
+                      "custom_func": {
+                        "name": "javascript",
+                        "args": [
+                          {
+                            "const": "eic=='BT'?'Bill to Party':eic=='SH'?'Shipper':'Unknown'"
+                          },
+                          {
+                            "const": "eic"
+                          },
+                          {
+                            "xpath": "N1/entityIdentifierCode"
+                          }
+                        ]
+                      }
+                    },
+                    "name": {
+                      "xpath": "N1/name"
+                    },
+                    "identification_code": {
+                      "xpath": "N1/identificationCode"
+                    },
+                    "address": {
+                      "template": "n3_n4_address_template"
+                    }
+                  }
+                }
+              ]
+            },
+            "line_items": {
+              "array": [
+                {
+                  "xpath": "lineItemInfo",
+                  "object": {
+                    "item_no": {
+                      "xpath": "LX/assignedNumber",
+                      "type": "int"
+                    },
+                    "tracking_number": {
+                      "xpath": "N9[refIdQualifier_N901='CN']/refId_N902"
+                    },
+                    "date": {
+                      "custom_func": {
+                        "name": "dateTimeToRFC3339",
+                        "args": [
+                          {
+                            "xpath": "N9[position()=1]/date"
+                          },
+                          {
+                            "const": "",
+                            "_comment": "input timezone"
+                          },
+                          {
+                            "const": "",
+                            "_comment": "output timezone"
+                          }
+                        ]
+                      }
+                    },
+                    "ups_product_code": {
+                      "xpath": "N9[position()=1]/product_code_C04004"
+                    },
+                    "number_of_pieces": {
+                      "xpath": "L0[packagingFormCode='PCS']/ladingQuantity",
+                      "type": "int"
+                    },
+                    "fees_and_charges": {
+                      "array": [
+                        {
+                          "xpath": "L1",
+                          "object": {
+                            "charge": {
+                              "xpath": "charge",
+                              "type": "int"
+                            },
+                            "charge_type": {
+                              "xpath": "chargeType"
+                            },
+                            "charge_desc": {
+                              "xpath": "chargeDesc"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "measurement": {
+                      "xpath": "L4[position()=1]",
+                      "object": {
+                        "length": {
+                          "xpath": "length",
+                          "type": "int"
+                        },
+                        "width": {
+                          "xpath": "width",
+                          "type": "int"
+                        },
+                        "height": {
+                          "xpath": "height",
+                          "type": "int"
+                        },
+                        "unit": {
+                          "custom_func": {
+                            "name": "javascript",
+                            "args": [
+                              {
+                                "const": "unit=='C'?'Centimeters':unit=='N'?'Inches':'Unknown'"
+                              },
+                              {
+                                "const": "unit"
+                              },
+                              {
+                                "xpath": "unit"
+                              }
+                            ]
+                          }
+                        },
+                        "quantity": {
+                          "xpath": "quantity",
+                          "type": "int"
+                        }
+                      }
+                    },
+                    "consignees": {
+                      "array": [
+                        {
+                          "xpath": "consigneeInfo[N1/entityIdentifierCode='CN']",
+                          "object": {
+                            "name": {
+                              "xpath": "N2/consigneeName"
+                            },
+                            "address": {
+                              "template": "n3_n4_address_template"
+                            },
+                            "customer_reference_number": {
+                              "xpath": "N9[refIdQualifier_N901='CR']/refId_N902"
+                            },
+                            "packages": {
+                              "array": [
+                                {
+                                  "xpath": "cartonInfo",
+                                  "object": {
+                                    "weight_qualifier": {
+                                      "xpath": "CD3/weightQualifier"
+                                    },
+                                    "weight": {
+                                      "custom_func": {
+                                        "name": "javascript",
+                                        "args": [
+                                          {
+                                            "const": "w ? parseFloat(w) : ''"
+                                          },
+                                          {
+                                            "const": "w"
+                                          },
+                                          {
+                                            "xpath": "CD3/weight"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "service_standard": {
+                                      "xpath": "CD3/serviceStandard"
+                                    },
+                                    "service_level": {
+                                      "custom_func": {
+                                        "name": "javascript",
+                                        "args": [
+                                          {
+                                            "const": "sl=='ZZ'?'':sl"
+                                          },
+                                          {
+                                            "const": "sl"
+                                          },
+                                          {
+                                            "xpath": "CD3/serviceLevel"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "reason_code": {
+                                      "xpath": "N9[refIdQualifier_N901='RC' and refId_N902!='']/refId_N902"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "n3_n4_address_template": {
+          "object": {
+            "line1": {
+              "xpath": "N3[position()=1]/address1"
+            },
+            "line2": {
+              "xpath": "N3[position()=1]/address2"
+            },
+            "line3": {
+              "xpath": "N3[position()=2]/address1"
+            },
+            "line4": {
+              "xpath": "N3[position()=2]/address2"
+            },
+            "city": {
+              "xpath": "N4/city"
+            },
+            "state_province": {
+              "xpath": "N4/state_province"
+            },
+            "postal_code": {
+              "xpath": "N4/postal_code"
+            },
+            "country": {
+              "xpath": "N4/country"
+            }
+          }
+        }
+      }
+    }
+  },
+  "error_patterns": [
+    {
+      "error_regex": "missing segment/segment_group with 'is_target' = true",
+      "fix": "Add '\"is_target\": true' to main segment_group",
+      "example": "\"name\": \"shipmentInfo\", \"type\": \"segment_group\", \"is_target\": true"
+    },
+    {
+      "error_regex": "Additional property .* is not allowed",
+      "fix": "Wrap field in proper syntax: {\"xpath\": \"SegmentName/elementName\"}",
+      "example": "\"tracking_number\": {\"xpath\": \"B10/shipmentIdentificationNumber\"}"
+    },
+    {
+      "error_regex": "Invalid type.*Expected: object.*given: array",
+      "fix": "Use array syntax: {\"array\": [{\"object\": {fields}}]}",
+      "example": "\"events\": {\"array\": [{\"object\": {\"date\": {\"xpath\": \"AT7/date\"}}}]}"
+    },
+    {
+      "error_regex": "panic: reflect.*too few input arguments",
+      "fix": "Simplify custom functions or use basic xpath",
+      "example": "Replace complex custom_func with simple {\"xpath\": \"...\"}"
+    },
+    {
+      "error_regex": "element index.*out of bounds",
+      "fix": "Check actual EDI structure for correct element positions",
+      "example": "Verify if element is at index 1, 2, or 3 in actual segment"
+    }
+  ],
+  "schema_templates": {
+    "edi_214_template": {
+      "file_declaration_pattern": {
+        "element_delimiter": "*",
+        "segment_delimiter": "\\n",
+        "segment_declarations": [
+          {
+            "name": "ISA",
+            "child_segments": [
+              {
+                "name": "GS",
+                "child_segments": [
+                  {
+                    "name": "shipmentInfo",
+                    "type": "segment_group",
+                    "min": 0,
+                    "max": -1,
+                    "is_target": true,
+                    "child_segments": [
+                      {
+                        "name": "ST"
+                      },
+                      {
+                        "name": "B10",
+                        "elements": [
+                          {
+                            "name": "shipmentIdentificationNumber",
+                            "index": 2
+                          }
+                        ]
+                      },
+                      {
+                        "name": "N4",
+                        "elements": [
+                          {
+                            "name": "cityName",
+                            "index": 1
+                          },
+                          {
+                            "name": "provinceCode",
+                            "index": 2
+                          }
+                        ]
+                      },
+                      {
+                        "name": "AT7",
+                        "elements": [
+                          {
+                            "name": "date",
+                            "index": 5
+                          },
+                          {
+                            "name": "time",
+                            "index": 6
+                          }
+                        ]
+                      },
+                      {
+                        "name": "SE"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "transform_pattern": {
+        "FINAL_OUTPUT": {
+          "object": {
+            "tracking_number": {
+              "xpath": "B10/shipmentIdentificationNumber"
+            },
+            "dest": {
+              "object": {
+                "city": {
+                  "xpath": "N4/cityName"
+                }
+              }
+            },
+            "events": {
+              "array": [
+                {
+                  "object": {
+                    "date": {
+                      "xpath": "AT7/date"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "edi_segments": {
+    "214": {
+      "B10": "Shipment identification - element 2 is tracking number",
+      "N1": "Party identification - SF=Shipper, ST=Ship To",
+      "N4": "Geographic location - city(1), state(2), zip(3), country(4)",
+      "AT7": "Status with date/time - status(1), date(5), time(6)",
+      "MS1": "Event location - city(1), state(2), country(3)"
+    },
+    "210": {
+      "B3": "Invoice header - invoice number in element 2",
+      "L1": "Line items",
+      "N1": "Party identification"
+    },
+    "204": {
+      "B2": "Load tender header",
+      "S5": "Stop details",
+      "N1": "Party identification"
+    }
+  }
+}
